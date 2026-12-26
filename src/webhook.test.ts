@@ -168,6 +168,49 @@ describe("handleWebhook dispatch", () => {
     expect(message.raw).toMatchObject({ replyTo: { messageId: "mid.parent" }, attachments: [], text: null });
   });
 
+  it("accepts every attachment type Adeli sends and maps it to a Chat SDK type", async () => {
+    const { adapter, chat } = await initializedAdapter();
+    const sent = [
+      { type: "image", url: "https://cdn.example/i.jpg" },
+      { type: "video", url: "https://cdn.example/v.mp4" },
+      { type: "audio", url: "https://cdn.example/a.m4a" },
+      { type: "file", url: "https://cdn.example/f.pdf" },
+      { type: "sticker", url: "https://cdn.example/s.png" },
+      { type: "share", url: "https://example.com/link" },
+      { type: "reel", url: "https://cdn.example/reel.mp4" },
+      { type: "post", url: "https://cdn.example/post.jpg" },
+    ];
+    const event = messageCreatedEvent({ text: null, attachments: sent });
+    expect((await adapter.handleWebhook(signedRequest(event))).status).toBe(200);
+    const factory = chat.processMessage.mock.calls[0]?.[2] as unknown as () => Promise<{
+      attachments: { type: string; url?: string }[];
+      raw: { attachments: { type: string }[] };
+    }>;
+    const message = await factory();
+    expect(message.attachments.map((a) => a.type)).toEqual([
+      "image",
+      "video",
+      "audio",
+      "file",
+      "image",
+      "file",
+      "file",
+      "file",
+    ]);
+    expect(message.attachments.map((a) => a.url)).toEqual(sent.map((a) => a.url));
+    // The raw message keeps Adeli's own type for bots that want it.
+    expect(message.raw.attachments.map((a) => a.type)).toEqual(sent.map((a) => a.type));
+  });
+
+  it.each(["share", "reel", "post", "sticker"])("accepts a Facebook or Instagram DM with a %s attachment", async (type) => {
+    for (const platform of ["instagram", "facebook"] as const) {
+      const { adapter, chat } = await initializedAdapter();
+      const event = messageCreatedEvent({ platform, text: null, attachments: [{ type, url: null }] });
+      expect((await adapter.handleWebhook(signedRequest(event))).status).toBe(200);
+      expect(chat.processMessage).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("returns 500 if a webhook arrives before initialize", async () => {
     const { adapter } = createTestAdapter();
     expect((await adapter.handleWebhook(signedRequest(messageCreatedEvent()))).status).toBe(500);
@@ -208,5 +251,32 @@ describe("handleWebhook dispatch", () => {
     expect(event.value).toBe("order-42");
     expect(String(event.messageId)).toMatch(/^evt_instagram-postback:/);
     expect(adapter.decodeThreadId(event.threadId as string)).toMatchObject({ kind: "dm", conversationKey: "instagram:17841400000000001" });
+  });
+
+  it("routes a Facebook postback to the Facebook conversation, not Instagram", async () => {
+    const { adapter, chat } = await initializedAdapter();
+    const response = await adapter.handleWebhook(
+      signedRequest(postbackEvent("approve\norder-42", { platform: "facebook", senderId: "24680135792468" })),
+    );
+    expect(response.status).toBe(200);
+    expect(chat.processAction).toHaveBeenCalledTimes(1);
+    const [event] = chat.processAction.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(event.actionId).toBe("approve");
+    expect(adapter.decodeThreadId(event.threadId as string)).toEqual({
+      kind: "dm",
+      accountId: ACCOUNT_ID,
+      platform: "facebook",
+      conversationKey: "facebook:24680135792468",
+    });
+    expect(event.user).toMatchObject({ userId: "24680135792468" });
+  });
+
+  it("acknowledges a Facebook comment without dispatching it", async () => {
+    const { adapter, chat } = await initializedAdapter();
+    const event = { ...commentCreatedEvent(), platform: "facebook" };
+    (event.data as Record<string, unknown>).from = { id: null, username: null, name: null };
+    (event.data as Record<string, unknown>).mediaProductType = "FEED";
+    expect((await adapter.handleWebhook(signedRequest(event))).status).toBe(200);
+    expect(chat.processMessage).not.toHaveBeenCalled();
   });
 });
