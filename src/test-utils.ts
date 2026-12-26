@@ -180,13 +180,17 @@ export function commentCreatedEvent(
   };
 }
 
-export function postbackEvent(payload: string, overrides: { senderId?: string; messageId?: string | null } = {}) {
+export function postbackEvent(
+  payload: string,
+  overrides: { platform?: "instagram" | "facebook"; senderId?: string; messageId?: string | null } = {},
+) {
+  const platform = overrides.platform ?? "instagram";
   return {
-    id: nextId("evt_instagram-postback:"),
+    id: nextId(`evt_${platform}-postback:`),
     type: "message.postback",
     createdAt: "2026-11-06T10:00:00.000Z",
     profileId: PROFILE_ID,
-    platform: "instagram",
+    platform,
     accountId: ACCOUNT_ID,
     test: false,
     data: {

@@ -3,10 +3,37 @@
  * message shapes, so webhook and history messages look the same.
  */
 import type { Message as MessageRecord } from "@adeli/sdk";
-import type { CommentCreatedEvent, MessageCreatedEvent } from "@adeli/sdk/helpers";
+import type {
+  InstagramCommentCreatedEvent,
+  MessageAttachmentType,
+  MessageCreatedEvent,
+  TikTokCommentCreatedEvent,
+} from "@adeli/sdk/helpers";
+import type { Attachment } from "chat";
 import { ValidationError } from "@chat-adapter/shared";
 import { ADAPTER_NAME, parseConversationKey } from "./thread-id";
 import type { AdeliCommentPlatform, AdeliRawComment, AdeliRawDirectMessage } from "./types";
+
+/** A `comment.created` event on a platform with comment threads (Instagram or TikTok). */
+export type AdeliCommentCreatedEvent = InstagramCommentCreatedEvent | TikTokCommentCreatedEvent;
+
+/**
+ * Chat SDK attachments are image, video, audio or file. A sticker is an image;
+ * a shared reel, post or link is a file that keeps its URL. The raw message
+ * keeps Adeli's own type. Anything unknown is a file, as Adeli's docs ask.
+ */
+export function chatAttachmentType(type: MessageAttachmentType | string): Attachment["type"] {
+  switch (type) {
+    case "image":
+    case "video":
+    case "audio":
+      return type;
+    case "sticker":
+      return "image";
+    default:
+      return "file";
+  }
+}
 
 /**
  * A `message.created` event, already validated by the SDK's `parseWebhookEvent`.
@@ -41,7 +68,7 @@ export function rawFromMessageCreated(event: MessageCreatedEvent): AdeliRawDirec
   };
 }
 
-export function rawFromCommentCreated(event: CommentCreatedEvent): AdeliRawComment {
+export function rawFromCommentCreated(event: AdeliCommentCreatedEvent): AdeliRawComment {
   const { data } = event;
   return {
     kind: "comment",

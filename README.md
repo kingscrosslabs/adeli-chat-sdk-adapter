@@ -81,7 +81,7 @@ bot.onAction("track", async (event) => {
 });
 ```
 
-On Facebook, WhatsApp and comment threads, cards are sent as plain text, with each link button written as `label: url`.
+On Facebook, WhatsApp and comment threads, cards are sent as plain text, with each link button written as `label: url`. A Facebook postback from elsewhere, such as the Page's persistent menu or ice breakers, arrives as `onAction` in that person's Facebook DM thread.
 
 ### Starting a DM
 
@@ -182,7 +182,7 @@ See the [Adeli webhooks docs](https://www.tryadeli.com/docs/api/webhooks) for th
 | Fetch history (`fetchMessages`) | Yes | Yes | Yes | Yes | Yes |
 | Delete a sent message | No | No | No | Yes, own comments | Yes, own comments |
 | `openDM` | Yes | Yes | Yes | n/a | n/a |
-| Inbound attachments | Yes | Yes | Yes | n/a | n/a |
+| Inbound attachments (stickers as `image`; shared reels, posts and links as `file`) | Yes | Yes | Yes | n/a | n/a |
 
 - A DM thread is one conversation between a connected account and one person. A comment thread is a top-level comment and its replies. Unless you register `onDirectMessage`, every inbound DM reaches `onNewMention`, as does every new top-level comment; replies under a comment reach `onSubscribedMessage` once the thread is subscribed.
 - All five surfaces show plain text, so the adapter flattens Markdown: it drops emphasis markers, writes links as `text (url)`, and starts list items with `- `.

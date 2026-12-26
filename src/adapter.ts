@@ -1,6 +1,5 @@
 import type { MessagesQuery } from "@adeli/sdk";
 import {
-  type CommentCreatedEvent,
   type MessageCreatedEvent,
   type MessagePostbackEvent,
   parseWebhookEvent,
@@ -37,6 +36,8 @@ import {
 import { decodePostbackPayload, cardToInstagramButtons, type InstagramButton } from "./cards";
 import { AdeliClient, resolveCredential } from "./client";
 import {
+  type AdeliCommentCreatedEvent,
+  chatAttachmentType,
   type CommentRecord,
   rawFromCommentCreated,
   rawFromCommentRecord,
@@ -181,13 +182,20 @@ export class AdeliAdapter implements Adapter<AdeliThreadId, AdeliRawMessage> {
           this.dispatchMessageCreated(event, options);
           break;
         case "comment.created":
+          // Facebook comment threads aren't supported yet; 1.0.x ignored them too.
+          if (event.platform === "facebook") {
+            this.logger.debug("Ignoring a Facebook comment.created event", { id: event.id });
+            break;
+          }
           this.dispatchCommentCreated(event, options);
           break;
         case "message.postback":
           this.dispatchPostback(event, options);
           break;
         default:
-          this.logger.debug("Ignoring an Adeli event type this adapter does not handle", { type: event.eventType });
+          this.logger.debug("Ignoring an Adeli event type this adapter does not handle", {
+            type: event.type === "unknown" ? event.eventType : event.type,
+          });
       }
     } catch (error) {
       if (error instanceof ValidationError) {
@@ -207,7 +215,7 @@ export class AdeliAdapter implements Adapter<AdeliThreadId, AdeliRawMessage> {
     void this.chat?.processMessage(this, threadId, () => this.inboundMessage(raw), options);
   }
 
-  private dispatchCommentCreated(event: CommentCreatedEvent, options?: WebhookOptions): void {
+  private dispatchCommentCreated(event: AdeliCommentCreatedEvent, options?: WebhookOptions): void {
     const raw = rawFromCommentCreated(event);
     const threadId = this.threadIdFor(raw);
     void this.chat?.processMessage(this, threadId, () => this.inboundMessage(raw), options);
@@ -215,11 +223,12 @@ export class AdeliAdapter implements Adapter<AdeliThreadId, AdeliRawMessage> {
 
   private dispatchPostback(event: MessagePostbackEvent, options?: WebhookOptions): void {
     const { actionId, value } = decodePostbackPayload(event.data.payload);
+    // Instagram and Facebook both send postbacks; the reply goes back on the platform the tap came from.
     const threadId = encodeThreadId({
       kind: "dm",
       accountId: event.accountId,
-      platform: "instagram",
-      conversationKey: `instagram:${event.data.senderId}`,
+      platform: event.platform,
+      conversationKey: `${event.platform}:${event.data.senderId}`,
     });
     const user: Author = {
       userId: event.data.senderId,
@@ -297,9 +306,10 @@ export class AdeliAdapter implements Adapter<AdeliThreadId, AdeliRawMessage> {
   private dmToMessage(raw: AdeliRawDirectMessage, sentByUs: boolean): Message<AdeliRawMessage> {
     // The connected account is the bot's identity, so its own sends are "me".
     const isMe = sentByUs || raw.direction === "outbound";
-    const attachments: Attachment[] = raw.attachments.map((attachment) =>
-      attachment.url === null ? { type: attachment.type } : { type: attachment.type, url: attachment.url },
-    );
+    const attachments: Attachment[] = raw.attachments.map((attachment) => {
+      const type = chatAttachmentType(attachment.type);
+      return attachment.url === null ? { type } : { type, url: attachment.url };
+    });
     return new Message<AdeliRawMessage>({
       id: raw.id,
       threadId: this.threadIdFor(raw),

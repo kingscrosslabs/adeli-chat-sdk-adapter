@@ -31,7 +31,7 @@
     "chat": "^4.0.0"
   },
   "dependencies": {
-    "@adeli/sdk": "^0.3.0",
+    "@adeli/sdk": "^0.19.1",
     "@chat-adapter/shared": "^4.44.0"
   },
   "devDependencies": {
